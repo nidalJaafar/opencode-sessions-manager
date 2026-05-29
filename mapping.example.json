@@ -1,0 +1,26 @@
+{
+  "dbPath": "/home/ammarove/.local/share/opencode/opencode.db",
+  "backupDir": "/home/ammarove/.local/share/opencode/backups",
+  "applyDirectoryRewrite": false,
+  "rules": [
+    {
+      "name": "Move PPA sessions into documentation project",
+      "match": {
+        "fromProjectId": "global",
+        "directoryStartsWith": "/home/ammarove/projects/0-HCE/code/ppa/push-provisioning-assistant-documentation"
+      },
+      "target": {
+        "projectWorktree": "/home/ammarove/projects/0-HCE/code/ppa/push-provisioning-assistant-documentation"
+      }
+    },
+    {
+      "name": "Move Obsidian notes sessions by title keyword",
+      "match": {
+        "titleIncludes": "Graph"
+      },
+      "target": {
+        "projectId": "25b70b9be2d05eeb0a9d2e5b3f19e9c7550626c0"
+      }
+    }
+  ]
+}

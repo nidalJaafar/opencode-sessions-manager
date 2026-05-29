@@ -1,6 +1,6 @@
 # AGENTS.md
 
-POC TUI (Node + Blessed) for moving OpenCode sessions between OpenCode projects by editing OpenCode's local SQLite DB.
+OCSM app for moving OpenCode sessions between OpenCode projects by editing OpenCode's local SQLite DB. The interactive TUI is Go + Bubble Tea; the OpenCode plugin and mapping CLI are Node ESM.
 
 ## Repo layout note
 
@@ -8,8 +8,9 @@ This directory is **not** its own git repo. The git root is the workspace parent
 
 ## Commands
 
-- `npm start` — run the TUI (`node src/index.mjs`)
-- `npm test` — runs `node --test tests/*.test.mjs` AND `node --check` on all `src/*.mjs`. Syntax-checks are part of "test"; keep all three `--check` targets passing.
+- `npm start` — run the Bubble Tea TUI through the Node launcher (`node src/index.mjs`)
+- `mise exec -- go run ./cmd/ocsm` — run the Bubble Tea TUI directly
+- `npm test` — runs Node plugin tests/checks plus `go test ./...` and `go build ./...` through mise.
 - `npm run preview-map` — dry-run the example mapping against the real DB
 - `node src/remap-sessions.mjs preview <file>` / `apply <file>` — mapping CLI
 

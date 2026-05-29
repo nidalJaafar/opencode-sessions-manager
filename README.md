@@ -1,22 +1,19 @@
-<<<<<<< HEAD
-# opencode-sessions-manager
-Small TUI to manage your opencode sessions
-=======
 # OpenCode Session Manager (OCSM)
 
-OpenCode Session Manager is an OpenCode plugin plus terminal TUI for safely organizing native OpenCode sessions across native OpenCode projects.
+OpenCode Session Manager is an OpenCode plugin plus Bubble Tea terminal TUI for safely organizing native OpenCode sessions across native OpenCode projects.
 
-It keeps OpenCode as the source of truth. Session moves update `session.project_id` in OpenCode's local SQLite database, with an automatic backup and SQLite integrity check before/after every write.
+It keeps OpenCode as the source of truth. Session moves update `session.project_id` in OpenCode's local SQLite database, with an automatic backup and SQLite integrity check for every write.
 
 ## What you get
 
-- `ocsm` terminal TUI for interactive session/project cleanup.
+- `ocsm` Bubble Tea TUI for interactive session/project cleanup.
 - OpenCode plugin tools that let an OpenCode agent list, move, rename, create, and delete sessions/projects safely.
 - Mapping CLI for repeatable preview/apply bulk moves.
 
 ## Requirements
 
-- Node.js 20+
+- Go 1.25+ for the Bubble Tea TUI (`mise install` works from this checkout)
+- Node.js 20+ for the OpenCode plugin wrapper and mapping CLI
 - `sqlite3` CLI on `PATH`
 - OpenCode installed and initialized
 - OpenCode DB at the default path, unless you pass a custom DB path:
@@ -26,9 +23,17 @@ It keeps OpenCode as the source of truth. Session moves update `session.project_
 
 ```bash
 cd /home/ammarove/projects/00-personal/opencode-session-organizer-poc
+mise install
 npm install
 npm test
 npm start
+```
+
+Direct Go run:
+
+```bash
+mise exec -- go run ./cmd/ocsm
+mise exec -- go run ./cmd/ocsm --preview
 ```
 
 Short aliases after npm linking/installing:
@@ -38,6 +43,8 @@ npm link
 ocsm
 opencode-sessions
 ```
+
+The npm `ocsm` bin is a thin Node launcher for the Go Bubble Tea app. It runs `go run ./cmd/ocsm` from the package directory and falls back to `mise exec -- go ...` if plain `go` is not on `PATH`.
 
 ## Use as an OpenCode plugin
 
@@ -156,4 +163,3 @@ See:
 ```text
 docs/FEATURES_AND_REQUIREMENTS.md
 ```
->>>>>>> 7939e4e (Initial OpenCode sessions manager)

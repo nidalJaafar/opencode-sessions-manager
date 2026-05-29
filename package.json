@@ -14,16 +14,22 @@
     "opencode-sessions": "./src/index.mjs"
   },
   "files": [
+    "cmd/",
+    "internal/",
     "src/",
     "README.md",
     "docs/FEATURES_AND_REQUIREMENTS.md",
-    "mapping.example.json"
+    "mapping.example.json",
+    "go.mod",
+    "go.sum",
+    "mise.toml"
   ],
   "scripts": {
     "start": "node src/index.mjs",
-    "check": "node --check src/opencode-db.mjs && node --check src/index.mjs && node --check src/plugin.mjs && node --check src/remap-sessions.mjs",
+    "check": "node --check src/index.mjs && node --check src/plugin.mjs && node --check src/opencode-db.mjs && node --check src/remap-sessions.mjs && mise exec -- go test ./... && mise exec -- go build ./...",
     "test": "node --test tests/*.test.mjs && npm run check",
-    "preview-map": "node src/remap-sessions.mjs preview mapping.example.json"
+    "preview-map": "node src/remap-sessions.mjs preview mapping.example.json",
+    "preview": "mise exec -- go run ./cmd/ocsm --preview"
   },
   "keywords": [
     "opencode",
@@ -34,8 +40,7 @@
   ],
   "license": "MIT",
   "dependencies": {
-    "@opencode-ai/plugin": "^1.15.12",
-    "blessed": "^0.1.81"
+    "@opencode-ai/plugin": "^1.15.12"
   },
   "engines": {
     "node": ">=20"

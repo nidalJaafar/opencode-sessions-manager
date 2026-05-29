@@ -38,7 +38,7 @@ This matches the OpenCode plugin docs:
 - NPM plugins are listed in `opencode.json` under `plugin`.
 - Custom tools are registered with `tool()` from `@opencode-ai/plugin`.
 
-OCSM currently uses the server-plugin/custom-tool surface. The standalone Blessed TUI remains a separate CLI because the current OpenCode plugin API is optimized for hooks, tools, routes, commands, and slots inside OpenCode, not for embedding a full external Blessed application as the primary OpenCode TUI.
+OCSM currently uses the server-plugin/custom-tool surface. The standalone Bubble Tea TUI remains a separate CLI because the current OpenCode plugin API is optimized for hooks, tools, routes, commands, and slots inside OpenCode, not for embedding a full external terminal application as the primary OpenCode TUI.
 
 ## 3. Package surfaces
 
@@ -115,7 +115,8 @@ This is for repeatable bulk moves using JSON mapping rules.
 
 Required:
 
-- Node.js 20+
+- Go 1.25+ for the Bubble Tea TUI
+- Node.js 20+ for the OpenCode plugin wrapper and mapping CLI
 - OpenCode installed
 - `sqlite3` CLI on `PATH`
 - Local OpenCode DB, default:
@@ -380,7 +381,7 @@ Current coverage includes:
 
 - Rewriting `session.directory` / `session.path` automatically.
 - Creating fake folder/project hierarchy in OpenCode DB.
-- Embedding the Blessed TUI inside OpenCode's own TUI.
+- Embedding the standalone Bubble Tea TUI inside OpenCode's own TUI.
 - Deleting projects with sessions.
 - Publishing to npm before the package metadata and README are reviewed.
 

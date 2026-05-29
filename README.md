@@ -1,4 +1,3 @@
-<<<<<<< HEAD
 # opencode-sessions-manager
 Small TUI to manage your opencode sessions
 =======
@@ -156,4 +155,3 @@ See:
 ```text
 docs/FEATURES_AND_REQUIREMENTS.md
 ```
->>>>>>> 7939e4e (Initial OpenCode sessions manager)

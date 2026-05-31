@@ -1,19 +1,19 @@
 # OpenCode Session Manager (OCSM)
 
-OpenCode Session Manager is an OpenCode plugin plus Bubble Tea terminal TUI for safely organizing native OpenCode sessions across native OpenCode projects.
+OpenCode Session Manager is an OpenCode plugin plus OpenTUI terminal TUI for safely organizing native OpenCode sessions across native OpenCode projects.
 
 It keeps OpenCode as the source of truth. Session moves update `session.project_id` in OpenCode's local SQLite database, with an automatic backup and SQLite integrity check for every write.
 
 ## What you get
 
-- `ocsm` Bubble Tea TUI for interactive session/project cleanup.
+- `ocsm` OpenTUI TUI for interactive session/project cleanup.
 - OpenCode plugin tools that let an OpenCode agent list, move, rename, create, and delete sessions/projects safely.
 - Mapping CLI for repeatable preview/apply bulk moves.
 
 ## Requirements
 
-- Go 1.25+ for the Bubble Tea TUI (`mise install` works from this checkout)
-- Node.js 20+ for the OpenCode plugin wrapper and mapping CLI
+- Node.js 20+ for the CLI wrapper, OpenCode plugin, and mapping CLI
+- Bun for the interactive OpenTUI renderer (`mise install` works from this checkout)
 - `sqlite3` CLI on `PATH`
 - OpenCode installed and initialized
 - OpenCode DB at the default path, unless you pass a custom DB path:
@@ -29,11 +29,11 @@ npm test
 npm start
 ```
 
-Direct Go run:
+Non-interactive preview:
 
 ```bash
-mise exec -- go run ./cmd/ocsm
-mise exec -- go run ./cmd/ocsm --preview
+npm run preview
+node src/index.mjs --preview
 ```
 
 Short aliases after npm linking/installing:
@@ -44,7 +44,7 @@ ocsm
 opencode-sessions
 ```
 
-The npm `ocsm` bin is a thin Node launcher for the Go Bubble Tea app. It runs `go run ./cmd/ocsm` from the package directory and falls back to `mise exec -- go ...` if plain `go` is not on `PATH`.
+The npm `ocsm` bin launches the Node/OpenTUI app from `src/index.mjs`.
 
 ## Use as an OpenCode plugin
 
@@ -109,8 +109,10 @@ Controls:
 - `1`-`9`: quick-move checked sessions, or the selected session/project, to the numbered project
 - `Space`: check/uncheck a session; on a project row, check/uncheck all sessions in that project
 - `x`: clear all checked sessions
+- `v`: preview the current move target without mutating the DB
 - `a`: move checked sessions, or the selected session/project, to the selected target project
 - `d`: move checked sessions, or the selected session/project, back to `Global`
+- `m`: merge the selected non-Global source project into a prompted target project ID/name; this moves sessions and deletes the emptied source project in one backed-up transaction
 - `Delete` / `Backspace`: delete selected session, or delete selected project only if it has 0 sessions
 - `c` / `Enter`: collapse/expand selected project
 - `n`: create a native OpenCode project from a directory path
@@ -118,9 +120,20 @@ Controls:
 - `f`: toggle session search pane between all sessions and selected-project sessions
 - `/`: search sessions by title/path/project
 - `r` / `R`: reload from OpenCode DB
+- `g`: run an audit summary for empty projects, Global sessions, missing paths, and suggested moves
+- `b`: show latest backup path and backup count
+- `u`: undo by restoring the latest backup; OCSM first creates a safety copy of the current DB
 - `o`: open selected session in your configured terminal with `opencode -s <session>`
 - `h`: show the `opencode -s <session>` command in the status bar
 - `q` / `Ctrl+C`: quit
+
+The TUI header shows a compact `OCSM` summary and a `Health:` line with quick counts for Global sessions, empty projects, and missing session paths. Scroll ranges are shown in pane titles when a pane overflows.
+
+Non-interactive audit:
+
+```bash
+node src/index.mjs --audit
+```
 
 ## Mapping-based reassignment CLI
 

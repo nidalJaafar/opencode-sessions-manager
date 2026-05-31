@@ -189,3 +189,96 @@ func TestProjectOrderStore(t *testing.T) {
 		t.Fatalf("unexpected order %v", got)
 	}
 }
+
+func TestRestoreLatestBackupRestoresPreviousDB(t *testing.T) {
+	dbPath, backupDir := makeTempDB(t)
+	_, err := ocsm.MoveSessions(dbPath, []string{"s1"}, "p2", backupDir, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := ocsm.LoadOpenCodeData(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, session := range data.Sessions {
+		if session.ID == "s1" && session.ProjectID != "p2" {
+			t.Fatalf("expected s1 moved before restore, got %#v", session)
+		}
+	}
+	result, err := ocsm.RestoreLatestBackup(dbPath, backupDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !result.Restored || result.Integrity != "ok" || result.BackupPath == "" {
+		t.Fatalf("bad restore result %#v", result)
+	}
+	data, err = ocsm.LoadOpenCodeData(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, session := range data.Sessions {
+		if session.ID == "s1" && session.ProjectID != "p1" {
+			t.Fatalf("expected s1 restored to p1, got %#v", session)
+		}
+	}
+}
+
+func TestAuditFindsMissingPathsGlobalSessionsAndSuggestions(t *testing.T) {
+	dbPath, backupDir := makeTempDB(t)
+	_ = backupDir
+	query := `
+		update session set project_id='global', directory='/tmp/project-one/subdir' where id='s1';
+		update session set directory='/definitely/missing/ocsm-test-path' where id='s2';
+		update project set worktree='/definitely/missing/ocsm-project' where id='p2';
+	`
+	cmd := exec.Command("sqlite3", dbPath, query)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("sqlite3 failed: %v %s", err, string(out))
+	}
+	audit, err := ocsm.Audit(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if audit.ProjectCount != 3 || audit.SessionCount != 3 {
+		t.Fatalf("unexpected counts %#v", audit)
+	}
+	if len(audit.GlobalSessions) != 1 || audit.GlobalSessions[0].ID != "s1" {
+		t.Fatalf("unexpected global sessions %#v", audit.GlobalSessions)
+	}
+	if len(audit.MissingSessionPaths) == 0 {
+		t.Fatalf("expected missing session paths %#v", audit)
+	}
+	if len(audit.MissingProjectWorktrees) == 0 {
+		t.Fatalf("expected missing project worktrees %#v", audit)
+	}
+	if len(audit.Suggestions) == 0 || audit.Suggestions[0].SessionID != "s1" || audit.Suggestions[0].TargetProjectID != "p1" {
+		t.Fatalf("expected s1 -> p1 suggestion, got %#v", audit.Suggestions)
+	}
+}
+
+func TestMergeProjectsMovesSessionsThenDeletesEmptySource(t *testing.T) {
+	dbPath, backupDir := makeTempDB(t)
+	result, err := ocsm.MergeProjects(dbPath, "p1", "p2", backupDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Moved != 2 || !result.Deleted || result.BackupPath == "" || result.Integrity != "ok" {
+		t.Fatalf("bad merge result %#v", result)
+	}
+	data, err := ocsm.LoadOpenCodeData(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, project := range data.Projects {
+		if project.ID == "p1" {
+			t.Fatal("source project should be deleted")
+		}
+	}
+	for _, session := range data.Sessions {
+		if session.ID == "s1" || session.ID == "s2" {
+			if session.ProjectID != "p2" {
+				t.Fatalf("session not moved: %#v", session)
+			}
+		}
+	}
+}

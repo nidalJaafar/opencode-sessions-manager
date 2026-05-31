@@ -26,10 +26,10 @@
   ],
   "scripts": {
     "start": "node src/index.mjs",
-    "check": "node --check src/index.mjs && node --check src/plugin.mjs && node --check src/opencode-db.mjs && node --check src/remap-sessions.mjs && mise exec -- go test ./... && mise exec -- go build ./...",
+    "check": "node --check src/index.mjs && node --check src/tui.mjs && node --check src/plugin.mjs && node --check src/opencode-db.mjs && node --check src/remap-sessions.mjs",
     "test": "node --test tests/*.test.mjs && npm run check",
     "preview-map": "node src/remap-sessions.mjs preview mapping.example.json",
-    "preview": "mise exec -- go run ./cmd/ocsm --preview"
+    "preview": "node src/index.mjs --preview"
   },
   "keywords": [
     "opencode",
@@ -40,7 +40,8 @@
   ],
   "license": "MIT",
   "dependencies": {
-    "@opencode-ai/plugin": "^1.15.12"
+    "@opencode-ai/plugin": "^1.15.12",
+    "@opentui/core": "^0.3.0"
   },
   "engines": {
     "node": ">=20"

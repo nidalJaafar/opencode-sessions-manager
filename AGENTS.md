@@ -1,6 +1,6 @@
 # AGENTS.md
 
-OCSM app for moving OpenCode sessions between OpenCode projects by editing OpenCode's local SQLite DB. The interactive TUI is Go + Bubble Tea; the OpenCode plugin and mapping CLI are Node ESM.
+OCSM app for moving OpenCode sessions between OpenCode projects by editing OpenCode's local SQLite DB. The interactive TUI, OpenCode plugin, and mapping CLI are Node ESM; the TUI uses OpenTUI.
 
 ## Repo layout note
 
@@ -8,9 +8,9 @@ This directory is **not** its own git repo. The git root is the workspace parent
 
 ## Commands
 
-- `npm start` — run the Bubble Tea TUI through the Node launcher (`node src/index.mjs`)
-- `mise exec -- go run ./cmd/ocsm` — run the Bubble Tea TUI directly
-- `npm test` — runs Node plugin tests/checks plus `go test ./...` and `go build ./...` through mise.
+- `npm start` — run the OpenTUI TUI (`node src/index.mjs`)
+- `npm run preview` — render a non-interactive OpenTUI preview through the Node CLI
+- `npm test` — runs Node plugin tests/checks.
 - `npm run preview-map` — dry-run the example mapping against the real DB
 - `node src/remap-sessions.mjs preview <file>` / `apply <file>` — mapping CLI
 
@@ -20,6 +20,7 @@ No lint, formatter, typecheck, or CI configured. `npm test` is the only verifica
 
 - `sqlite3` CLI on `PATH` — all DB access shells out via `execFileSync('sqlite3', ...)` in `src/opencode-db.mjs`. There is no Node SQLite driver dependency.
 - Node ESM (`"type": "module"`); all source uses `.mjs`.
+- Bun is required for the interactive OpenTUI renderer because this @opentui/core version fails under Node FFI at renderer initialization (`usize` binding support). The Node CLI auto-reexecs through `bun` or `mise exec -- bun` for `npm start`; keep `--preview`/`--audit` Node-only and OpenTUI-free.
 
 ## Data this app touches (destructive)
 

@@ -39,6 +39,7 @@ const (
 	promptSearch
 	promptCreateProject
 	promptRenameProject
+	promptMergeProject
 )
 
 type Model struct {
@@ -201,6 +202,22 @@ func (m Model) updateMain(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "r", "R":
 		m.status = "Reloading OpenCode DB…"
 		return m, loadCmd(m.dbPath)
+	case "u":
+		m.status = "Restoring latest backup…"
+		return m, restoreLatestCmd(m.dbPath)
+	case "b":
+		return m, listBackupsCmd()
+	case "g":
+		return m, auditCmd(m.dbPath)
+	case "v":
+		m.previewMove()
+	case "m":
+		row := m.selectedRow()
+		if m.focus != "projects" || row == nil || row.Type != "project" || row.Project.ID == "global" {
+			m.status = "Select a non-Global source project to merge."
+			break
+		}
+		m.startPrompt(promptMergeProject, "Merge project into target project ID", "", row.Project.ID)
 	case "/":
 		m.startPrompt(promptSearch, "Search sessions", m.search, "")
 	case "n":
@@ -318,6 +335,19 @@ func (m Model) updatePrompt(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 				}
 				return actionMsg{status: fmt.Sprintf("Renamed project to %s. Backup: %s. Integrity: %s", result.Project.Name, result.BackupPath, result.Integrity)}
 			}
+		case promptMergeProject:
+			if value == "" {
+				m.status = "Merge cancelled."
+				return m, nil
+			}
+			targetID := m.resolveProjectID(value)
+			return m, func() tea.Msg {
+				result, err := ocsm.MergeProjects(m.dbPath, ref, targetID, "")
+				if err != nil {
+					return actionMsg{err: fmt.Errorf("Merge failed: %w", err)}
+				}
+				return actionMsg{status: fmt.Sprintf("Merged %s into %s (%d session(s)). Backup: %s. Integrity: %s", ocsm.ShortProjectName(result.Source), ocsm.ShortProjectName(result.Target), result.Moved, result.BackupPath, result.Integrity)}
+			}
 		}
 		return m, nil
 	}
@@ -432,8 +462,8 @@ func (m Model) View() string {
 	if m.promptMode != promptNone {
 		return m.renderPrompt()
 	}
-	footerHeight := 8
-	bodyHeight := max(5, m.height-footerHeight-1)
+	footerHeight := 9
+	bodyHeight := max(5, m.height-footerHeight-2)
 	leftWidth := int(float64(m.width) * 0.68)
 	rightWidth := max(20, m.width-leftWidth)
 	left := m.renderProjects(leftWidth-4, bodyHeight-2)
@@ -449,8 +479,9 @@ func (m Model) View() string {
 		leftStyle.Width(leftWidth-2).Height(bodyHeight-2).Render(left),
 		rightStyle.Width(rightWidth-2).Height(bodyHeight-2).Render(right),
 	)
+	header := m.renderHeader(m.width)
 	footer := m.renderFooter(m.width)
-	return body + "\n" + footer
+	return header + "\n" + body + "\n" + footer
 }
 
 func (m Model) renderPrompt() string {
@@ -459,7 +490,7 @@ func (m Model) renderPrompt() string {
 }
 
 func (m Model) renderProjects(width, height int) string {
-	lines := []string{"OpenCode Projects", ""}
+	lines := []string{"OpenCode Projects  " + m.scrollInfo(m.projectScroll, len(m.projectRows), height-2), ""}
 	if len(m.projectRows) == 0 {
 		lines = append(lines, errorStyle.Render("No OpenCode projects found."))
 	} else {
@@ -508,7 +539,7 @@ func (m Model) renderSessions(width, height int) string {
 	if m.sessionMode == modeCurrentProject {
 		mode = "Project: " + ocsm.ShortProjectName(m.selectedTargetProject())
 	}
-	lines := []string{"Session Search", mutedStyle.Render(truncate(mode+" | DB: "+m.dbPath, width)), ""}
+	lines := []string{"Session Search  " + m.scrollInfo(m.sessionScroll, len(m.filteredSessions), (height-3)/2), mutedStyle.Render(truncate(mode+" | DB: "+m.dbPath, width)), ""}
 	if len(m.filteredSessions) == 0 {
 		lines = append(lines, errorStyle.Render("No sessions match current filter."))
 	} else {
@@ -541,12 +572,131 @@ func (m Model) renderFooter(width int) string {
 		fmt.Sprintf("Focus: %s   Target: %s   Checked: %d   Search: %s", m.focus, ocsm.ShortProjectName(target), len(m.checkedSessions), empty(m.search, "none")),
 		"Path: " + shorten(target.Worktree, width-8),
 		status,
-		helpStyle.Render("Tab: switch pane   /: search   r/R: reload DB   1-9: quick move   j/k/arrows: move   PgUp/PgDn: jump"),
-		helpStyle.Render("[ / ]: reorder project   Del/Backspace: delete session/empty project   Space: check/uncheck   X: clear checked"),
-		helpStyle.Render("A: move to target   D: move to Global   C/Enter: toggle project   N: new project   e: edit project   F: filter by project"),
+		helpStyle.Render("Tab: switch pane   /: search   r/R: reload DB   g: audit   b: backups   u: undo latest backup"),
+		helpStyle.Render("1-9: quick move   v: preview move   a: move to target   d: move to Global   m: merge selected project"),
+		helpStyle.Render("j/k/arrows: move   PgUp/PgDn: jump   Space: check/uncheck   x: clear checked   [ / ]: reorder"),
+		helpStyle.Render("Del/Backspace: delete session/empty project   c/Enter: toggle   n: new project   e: edit project   f: filter"),
 		helpStyle.Render("o: open session   h: show command   q/Ctrl+C: quit"),
 	}
 	return strings.Join(lines, "\n")
+}
+
+func (m Model) renderHeader(width int) string {
+	health := m.healthSummary()
+	left := fmt.Sprintf("OCSM  Projects:%d  Sessions:%d  Checked:%d", len(m.projects), len(m.sessions), len(m.checkedSessions))
+	right := "Health: " + health
+	space := max(1, width-lipgloss.Width(left)-lipgloss.Width(right)-2)
+	return selectedStyle.Render(left) + strings.Repeat(" ", space) + mutedStyle.Render(right)
+}
+
+func (m Model) healthSummary() string {
+	global := 0
+	emptyProjects := 0
+	missing := 0
+	for _, project := range m.projects {
+		if project.ID != "global" && project.SessionCount == 0 {
+			emptyProjects++
+		}
+	}
+	for _, session := range m.sessions {
+		if session.ProjectID == "global" {
+			global++
+		}
+		path := pathOrDir(session)
+		if path != "" {
+			if st, err := os.Stat(path); err != nil || !st.IsDir() {
+				missing++
+			}
+		}
+	}
+	if global == 0 && emptyProjects == 0 && missing == 0 {
+		return "ok"
+	}
+	parts := []string{}
+	if global > 0 {
+		parts = append(parts, fmt.Sprintf("%d global", global))
+	}
+	if emptyProjects > 0 {
+		parts = append(parts, fmt.Sprintf("%d empty", emptyProjects))
+	}
+	if missing > 0 {
+		parts = append(parts, fmt.Sprintf("%d missing paths", missing))
+	}
+	return strings.Join(parts, ", ")
+}
+
+func (m Model) scrollInfo(start, total, visible int) string {
+	if total <= max(1, visible) {
+		return ""
+	}
+	end := min(total, start+max(1, visible))
+	return mutedStyle.Render(fmt.Sprintf("[%d-%d/%d]", start+1, end, total))
+}
+
+func (m Model) resolveProjectID(value string) string {
+	trimmed := strings.TrimSpace(value)
+	for _, project := range m.projects {
+		if project.ID == trimmed || strings.EqualFold(ocsm.ShortProjectName(project), trimmed) || strings.EqualFold(project.Name, trimmed) {
+			return project.ID
+		}
+	}
+	return trimmed
+}
+
+func (m *Model) previewMove() {
+	name, ids, kind := m.getMoveSource()
+	target := m.selectedTargetProject()
+	if target.ID == "" || len(ids) == 0 {
+		m.status = "Select a session/project and target project first."
+		return
+	}
+	changed := 0
+	sources := map[string]bool{}
+	for _, id := range ids {
+		for _, session := range m.sessions {
+			if session.ID == id {
+				if session.ProjectID != target.ID {
+					changed++
+					sources[ocsm.ShortProjectName(m.projectByID[session.ProjectID])] = true
+				}
+				break
+			}
+		}
+	}
+	m.status = fmt.Sprintf("Preview: moving %s %q to %s would change %d/%d session(s) from %d source project(s).", kind, name, ocsm.ShortProjectName(target), changed, len(ids), len(sources))
+}
+
+func restoreLatestCmd(dbPath string) tea.Cmd {
+	return func() tea.Msg {
+		result, err := ocsm.RestoreLatestBackup(dbPath, "")
+		if err != nil {
+			return actionMsg{err: fmt.Errorf("Undo failed: %w", err)}
+		}
+		return actionMsg{status: fmt.Sprintf("Restored latest backup: %s. Safety copy: %s. Integrity: %s", result.BackupPath, result.SafetyCopy, result.Integrity)}
+	}
+}
+
+func listBackupsCmd() tea.Cmd {
+	return func() tea.Msg {
+		backups, err := ocsm.ListBackups("")
+		if err != nil {
+			return actionMsg{err: fmt.Errorf("List backups failed: %w", err)}
+		}
+		if len(backups) == 0 {
+			return actionMsg{status: "No OCSM/OpenCode backups found."}
+		}
+		return actionMsg{status: fmt.Sprintf("Latest backup: %s (%d bytes). Total backups: %d", backups[0].Path, backups[0].Size, len(backups))}
+	}
+}
+
+func auditCmd(dbPath string) tea.Cmd {
+	return func() tea.Msg {
+		audit, err := ocsm.Audit(dbPath)
+		if err != nil {
+			return actionMsg{err: fmt.Errorf("Audit failed: %w", err)}
+		}
+		return actionMsg{status: fmt.Sprintf("Audit: %d projects, %d sessions, %d empty projects, %d Global sessions, %d missing session paths, %d suggestions.", audit.ProjectCount, audit.SessionCount, len(audit.EmptyProjects), len(audit.GlobalSessions), len(audit.MissingSessionPaths), len(audit.Suggestions))}
+	}
 }
 
 func (m Model) selectedRow() *projectRow {

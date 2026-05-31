@@ -459,6 +459,234 @@ func DeleteEmptyProject(dbPath, projectID, backupDir string) (DeleteProjectResul
 	return DeleteProjectResult{Deleted: true, Project: projects[0], BackupPath: backupPath, Integrity: integrity}, nil
 }
 
+type RestoreResult struct {
+	Restored   bool
+	BackupPath string
+	SafetyCopy string
+	Integrity  string
+}
+
+type BackupInfo struct {
+	Path    string
+	Size    int64
+	ModTime time.Time
+}
+
+type AuditSuggestion struct {
+	SessionID       string
+	SessionTitle    string
+	FromProjectID   string
+	TargetProjectID string
+	Reason          string
+}
+
+type AuditResult struct {
+	ProjectCount            int
+	SessionCount            int
+	EmptyProjects           []Project
+	GlobalSessions          []Session
+	MissingSessionPaths     []Session
+	MissingProjectWorktrees []Project
+	Suggestions             []AuditSuggestion
+	LatestBackup            BackupInfo
+}
+
+type MergeResult struct {
+	Moved      int
+	Deleted    bool
+	Source     Project
+	Target     Project
+	BackupPath string
+	Integrity  string
+}
+
+func ListBackups(backupDir string) ([]BackupInfo, error) {
+	if backupDir == "" {
+		backupDir = DefaultBackupDir
+	}
+	entries, err := os.ReadDir(backupDir)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return []BackupInfo{}, nil
+		}
+		return nil, err
+	}
+	backups := []BackupInfo{}
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".db") || !strings.HasPrefix(entry.Name(), "opencode-") {
+			continue
+		}
+		info, err := entry.Info()
+		if err != nil {
+			return nil, err
+		}
+		backups = append(backups, BackupInfo{Path: filepath.Join(backupDir, entry.Name()), Size: info.Size(), ModTime: info.ModTime()})
+	}
+	for i := 0; i < len(backups); i++ {
+		for j := i + 1; j < len(backups); j++ {
+			if backups[j].ModTime.After(backups[i].ModTime) {
+				backups[i], backups[j] = backups[j], backups[i]
+			}
+		}
+	}
+	return backups, nil
+}
+
+func RestoreLatestBackup(dbPath, backupDir string) (RestoreResult, error) {
+	backups, err := ListBackups(backupDir)
+	if err != nil {
+		return RestoreResult{}, err
+	}
+	if len(backups) == 0 {
+		return RestoreResult{}, errors.New("No backups found.")
+	}
+	return RestoreBackup(dbPath, backups[0].Path)
+}
+
+func RestoreBackup(dbPath, backupPath string) (RestoreResult, error) {
+	if dbPath == "" {
+		dbPath = DefaultDBPath
+	}
+	if err := assertDB(dbPath); err != nil {
+		return RestoreResult{}, err
+	}
+	if backupPath == "" {
+		return RestoreResult{}, errors.New("Backup path is required.")
+	}
+	if _, err := os.Stat(backupPath); err != nil {
+		return RestoreResult{}, err
+	}
+	safetyCopy, err := BackupDB(dbPath, filepath.Dir(backupPath))
+	if err != nil {
+		return RestoreResult{}, err
+	}
+	input, err := os.ReadFile(backupPath)
+	if err != nil {
+		return RestoreResult{}, err
+	}
+	if err := os.WriteFile(dbPath, input, 0o644); err != nil {
+		return RestoreResult{}, err
+	}
+	integrity, err := IntegrityCheck(dbPath)
+	if err != nil {
+		return RestoreResult{}, err
+	}
+	return RestoreResult{Restored: true, BackupPath: backupPath, SafetyCopy: safetyCopy, Integrity: integrity}, nil
+}
+
+func Audit(dbPath string) (AuditResult, error) {
+	data, err := LoadOpenCodeData(dbPath)
+	if err != nil {
+		return AuditResult{}, err
+	}
+	result := AuditResult{ProjectCount: len(data.Projects), SessionCount: len(data.Sessions)}
+	for _, project := range data.Projects {
+		if project.ID != "global" && project.SessionCount == 0 {
+			result.EmptyProjects = append(result.EmptyProjects, project)
+		}
+		if project.ID != "global" && project.Worktree != "" {
+			if st, err := os.Stat(project.Worktree); err != nil || !st.IsDir() {
+				result.MissingProjectWorktrees = append(result.MissingProjectWorktrees, project)
+			}
+		}
+	}
+	for _, session := range data.Sessions {
+		if session.ProjectID == "global" {
+			result.GlobalSessions = append(result.GlobalSessions, session)
+		}
+		path := session.Directory
+		if path == "" {
+			path = session.Path
+		}
+		if path != "" {
+			if st, err := os.Stat(path); err != nil || !st.IsDir() {
+				result.MissingSessionPaths = append(result.MissingSessionPaths, session)
+			}
+		}
+		best := Project{}
+		for _, project := range data.Projects {
+			if project.ID == "global" || project.ID == session.ProjectID || project.Worktree == "" || path == "" {
+				continue
+			}
+			if path == project.Worktree || strings.HasPrefix(path, strings.TrimRight(project.Worktree, string(os.PathSeparator))+string(os.PathSeparator)) {
+				if best.ID == "" || len(project.Worktree) > len(best.Worktree) {
+					best = project
+				}
+			}
+		}
+		if best.ID != "" {
+			result.Suggestions = append(result.Suggestions, AuditSuggestion{SessionID: session.ID, SessionTitle: session.Title, FromProjectID: session.ProjectID, TargetProjectID: best.ID, Reason: "session path is under project worktree"})
+		}
+	}
+	backups, err := ListBackups("")
+	if err == nil && len(backups) > 0 {
+		result.LatestBackup = backups[0]
+	}
+	return result, nil
+}
+
+func MergeProjects(dbPath, sourceProjectID, targetProjectID, backupDir string) (MergeResult, error) {
+	if dbPath == "" {
+		dbPath = DefaultDBPath
+	}
+	if err := assertDB(dbPath); err != nil {
+		return MergeResult{}, err
+	}
+	if sourceProjectID == "" || targetProjectID == "" {
+		return MergeResult{}, errors.New("Source and target project IDs are required.")
+	}
+	if sourceProjectID == "global" {
+		return MergeResult{}, errors.New("Global project cannot be merged away.")
+	}
+	if sourceProjectID == targetProjectID {
+		return MergeResult{}, errors.New("Source and target projects must differ.")
+	}
+	projects, err := sqlJSON[Project](dbPath, "select id, worktree, coalesce(name, '') as name from project where id in ("+SQLString(sourceProjectID)+","+SQLString(targetProjectID)+");")
+	if err != nil {
+		return MergeResult{}, err
+	}
+	byID := map[string]Project{}
+	for _, project := range projects {
+		byID[project.ID] = project
+	}
+	source := byID[sourceProjectID]
+	target := byID[targetProjectID]
+	if source.ID == "" {
+		return MergeResult{}, fmt.Errorf("Source project not found: %s", sourceProjectID)
+	}
+	if target.ID == "" {
+		return MergeResult{}, fmt.Errorf("Target project not found: %s", targetProjectID)
+	}
+	counts, err := sqlJSON[struct {
+		Count int `json:"count"`
+	}](dbPath, "select count(*) as count from session where project_id="+SQLString(sourceProjectID)+";")
+	if err != nil {
+		return MergeResult{}, err
+	}
+	moved := 0
+	if len(counts) > 0 {
+		moved = counts[0].Count
+	}
+	backupPath, err := BackupDB(dbPath, backupDir)
+	if err != nil {
+		return MergeResult{}, err
+	}
+	query := strings.Join([]string{
+		"BEGIN;",
+		"UPDATE session SET project_id=" + SQLString(targetProjectID) + " WHERE project_id=" + SQLString(sourceProjectID) + ";",
+		"DELETE FROM project WHERE id=" + SQLString(sourceProjectID) + ";",
+		"COMMIT;",
+	}, "\n")
+	if err := sqlExec(dbPath, query); err != nil {
+		return MergeResult{}, err
+	}
+	integrity, err := IntegrityCheck(dbPath)
+	if err != nil {
+		return MergeResult{}, err
+	}
+	return MergeResult{Moved: moved, Deleted: true, Source: source, Target: target, BackupPath: backupPath, Integrity: integrity}, nil
+}
+
 func ShortProjectName(project Project) string {
 	if project.ID == "" {
 		return "Unknown"

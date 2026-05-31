@@ -264,6 +264,128 @@ export function computeDirectoryRewrite(session, targetProject) {
   return {shouldRewrite: true, newDirectory, newPath: suffix || null};
 }
 
+export function listBackups(backupDir = DEFAULT_BACKUP_DIR) {
+  if (!fs.existsSync(backupDir)) {
+    return [];
+  }
+  return fs.readdirSync(backupDir, {withFileTypes: true})
+    .filter((entry) => entry.isFile() && entry.name.startsWith('opencode-') && entry.name.endsWith('.db'))
+    .map((entry) => {
+      const backupPath = path.join(backupDir, entry.name);
+      const stat = fs.statSync(backupPath);
+      return {path: backupPath, size: stat.size, modTime: stat.mtimeMs};
+    })
+    .sort((a, b) => b.modTime - a.modTime);
+}
+
+export function restoreBackup({dbPath = DEFAULT_DB_PATH, backupPath}) {
+  assertDb(dbPath);
+  if (!backupPath) {
+    throw new Error('Backup path is required.');
+  }
+  if (!fs.existsSync(backupPath)) {
+    throw new Error(`Backup not found: ${backupPath}`);
+  }
+  const safetyCopy = backupDb(dbPath, path.dirname(backupPath));
+  fs.copyFileSync(backupPath, dbPath);
+  const integrity = execFileSync('sqlite3', [dbPath, 'PRAGMA integrity_check;'], {encoding: 'utf8'}).trim();
+  return {restored: true, backupPath, safetyCopy, integrity};
+}
+
+export function restoreLatestBackup({dbPath = DEFAULT_DB_PATH, backupDir = DEFAULT_BACKUP_DIR} = {}) {
+  const backups = listBackups(backupDir);
+  if (!backups.length) {
+    throw new Error('No backups found.');
+  }
+  return restoreBackup({dbPath, backupPath: backups[0].path});
+}
+
+export function audit({dbPath = DEFAULT_DB_PATH} = {}) {
+  const data = loadOpenCodeData(dbPath);
+  const result = {
+    projectCount: data.projects.length,
+    sessionCount: data.sessions.length,
+    emptyProjects: [],
+    globalSessions: [],
+    missingSessionPaths: [],
+    missingProjectWorktrees: [],
+    suggestions: [],
+    latestBackup: listBackups()[0] ?? null,
+  };
+  for (const project of data.projects) {
+    if (project.id !== 'global' && Number(project.session_count || 0) === 0) {
+      result.emptyProjects.push(project);
+    }
+    if (project.id !== 'global' && project.worktree && (!fs.existsSync(project.worktree) || !fs.statSync(project.worktree).isDirectory())) {
+      result.missingProjectWorktrees.push(project);
+    }
+  }
+  for (const session of data.sessions) {
+    if (session.project_id === 'global') {
+      result.globalSessions.push(session);
+    }
+    const sessionPath = session.directory || session.path || '';
+    if (sessionPath && (!fs.existsSync(sessionPath) || !fs.statSync(sessionPath).isDirectory())) {
+      result.missingSessionPaths.push(session);
+    }
+    let best = null;
+    for (const project of data.projects) {
+      if (project.id === 'global' || project.id === session.project_id || !project.worktree || !sessionPath) {
+        continue;
+      }
+      const root = project.worktree.replace(/\/+$/, '');
+      if (sessionPath === project.worktree || sessionPath.startsWith(`${root}/`)) {
+        if (!best || project.worktree.length > best.worktree.length) {
+          best = project;
+        }
+      }
+    }
+    if (best) {
+      result.suggestions.push({
+        sessionId: session.id,
+        sessionTitle: session.title,
+        fromProjectId: session.project_id,
+        targetProjectId: best.id,
+        reason: 'session path is under project worktree',
+      });
+    }
+  }
+  return result;
+}
+
+export function mergeProjects({dbPath = DEFAULT_DB_PATH, sourceProjectId, targetProjectId, backupDir = DEFAULT_BACKUP_DIR}) {
+  assertDb(dbPath);
+  if (!sourceProjectId || !targetProjectId) {
+    throw new Error('Source and target project IDs are required.');
+  }
+  if (sourceProjectId === 'global') {
+    throw new Error('Global project cannot be merged away.');
+  }
+  if (sourceProjectId === targetProjectId) {
+    throw new Error('Source and target projects must differ.');
+  }
+  const projects = sqlJson(dbPath, `select id, worktree, coalesce(name, '') as name from project where id in (${sqlString(sourceProjectId)},${sqlString(targetProjectId)});`);
+  const byId = new Map(projects.map((project) => [project.id, project]));
+  const source = byId.get(sourceProjectId);
+  const target = byId.get(targetProjectId);
+  if (!source) {
+    throw new Error(`Source project not found: ${sourceProjectId}`);
+  }
+  if (!target) {
+    throw new Error(`Target project not found: ${targetProjectId}`);
+  }
+  const moved = Number(sqlJson(dbPath, `select count(*) as count from session where project_id=${sqlString(sourceProjectId)};`)[0]?.count || 0);
+  const backupPath = backupDb(dbPath, backupDir);
+  sqlExec(dbPath, [
+    'BEGIN;',
+    `UPDATE session SET project_id=${sqlString(targetProjectId)} WHERE project_id=${sqlString(sourceProjectId)};`,
+    `DELETE FROM project WHERE id=${sqlString(sourceProjectId)};`,
+    'COMMIT;',
+  ].join('\n'));
+  const integrity = execFileSync('sqlite3', [dbPath, 'PRAGMA integrity_check;'], {encoding: 'utf8'}).trim();
+  return {moved, deleted: true, source, target, backupPath, integrity};
+}
+
 export function shortProjectName(project) {
   if (!project) return 'Unknown';
   if (project.id === 'global') return 'Global';

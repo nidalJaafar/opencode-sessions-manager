@@ -38,7 +38,7 @@ This matches the OpenCode plugin docs:
 - NPM plugins are listed in `opencode.json` under `plugin`.
 - Custom tools are registered with `tool()` from `@opencode-ai/plugin`.
 
-OCSM currently uses the server-plugin/custom-tool surface. The standalone Bubble Tea TUI remains a separate CLI because the current OpenCode plugin API is optimized for hooks, tools, routes, commands, and slots inside OpenCode, not for embedding a full external terminal application as the primary OpenCode TUI.
+OCSM currently uses the server-plugin/custom-tool surface. The standalone OpenTUI TUI remains a separate CLI because the current OpenCode plugin API is optimized for hooks, tools, routes, commands, and slots inside OpenCode, not for embedding a full external terminal application as the primary OpenCode TUI.
 
 ## 3. Package surfaces
 
@@ -115,8 +115,8 @@ This is for repeatable bulk moves using JSON mapping rules.
 
 Required:
 
-- Go 1.25+ for the Bubble Tea TUI
-- Node.js 20+ for the OpenCode plugin wrapper and mapping CLI
+- Node.js 20+ for the CLI wrapper, OpenCode plugin, and mapping CLI
+- Bun for the interactive OpenTUI renderer
 - OpenCode installed
 - `sqlite3` CLI on `PATH`
 - Local OpenCode DB, default:
@@ -185,6 +185,8 @@ The terminal TUI must provide:
 - `Global` pinned first.
 - Custom project ordering stored outside OpenCode DB in `project-order.json`.
 - Collapse/expand selected project with `c` or `Enter`.
+- Pane titles show scroll ranges when content overflows.
+- The TUI header shows a compact `OCSM` summary plus a `Health:` indicator for Global sessions, empty projects, and missing session paths.
 
 ### Session search pane
 
@@ -198,6 +200,8 @@ The terminal TUI must provide:
 - Move selected project's sessions to target project.
 - Move checked sessions first when any are checked.
 - Numeric quick moves with `1`-`9`.
+- Preview the current move source/target with `v` before mutating.
+- Merge a selected non-Global source project into a prompted target project with `m`; this moves all source sessions and deletes the emptied source project in one backed-up transaction.
 - Detach means move to `Global`, not delete.
 
 ### Checkbox behavior
@@ -225,6 +229,13 @@ The terminal TUI must provide:
 opencode -s <session_id>
 ```
 
+### Safety, audit, and restore
+
+- `g` runs an audit summary covering empty projects, Global sessions, missing project worktrees, missing session paths, and suggested path-based moves.
+- `b` reports the latest backup and total backup count.
+- `u` restores the latest backup and first writes a safety copy of the current DB.
+- `ocsm --audit` prints the same audit categories non-interactively.
+
 ### Footer/help requirements
 
 The bottom footer must always include currently valid shortcuts.
@@ -234,6 +245,11 @@ When adding or changing any TUI behavior, update the footer in `src/index.mjs` a
 The footer must show at minimum:
 
 - `r/R`: reload DB
+- `g`: audit
+- `b`: backups
+- `u`: undo latest backup restore
+- `v`: preview move
+- `m`: merge selected project
 - `e`: edit project name
 - `q/Ctrl+C`: quit
 - pane navigation
@@ -381,7 +397,7 @@ Current coverage includes:
 
 - Rewriting `session.directory` / `session.path` automatically.
 - Creating fake folder/project hierarchy in OpenCode DB.
-- Embedding the standalone Bubble Tea TUI inside OpenCode's own TUI.
+- Embedding the standalone OpenTUI TUI inside OpenCode's own TUI.
 - Deleting projects with sessions.
 - Publishing to npm before the package metadata and README are reviewed.
 

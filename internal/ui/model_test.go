@@ -36,6 +36,23 @@ func TestReloadKeyReturnsLoadCommand(t *testing.T) {
 	}
 }
 
+func TestViewShowsSafetyAndAuditHints(t *testing.T) {
+	m := New(Config{DBPath: "/tmp/opencode.db"})
+	model, _ := m.Update(tea.WindowSizeMsg{Width: 140, Height: 40})
+	m = model.(Model)
+	model, _ = m.Update(loadedMsg{data: sampleData()})
+	m = model.(Model)
+	view := m.View()
+	for _, hint := range []string{"u: undo", "b: backups", "v: preview", "g: audit", "m: merge"} {
+		if !strings.Contains(view, hint) {
+			t.Fatalf("view missing %s hint:\n%s", hint, view)
+		}
+	}
+	if !strings.Contains(view, "OCSM") || !strings.Contains(view, "Health:") {
+		t.Fatalf("view missing improved header/health summary:\n%s", view)
+	}
+}
+
 func sampleData() ocsm.Data {
 	return ocsm.Data{
 		Projects: []ocsm.Project{

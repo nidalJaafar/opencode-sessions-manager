@@ -667,7 +667,8 @@ function escape(value) {
 
 function resolveUserTerminalCommand() {
   const configured = process.env.TERMINAL || 'xdg-terminal-exec';
-  return {command: configured, args: []};
+  const [command, ...args] = configured.split(/\s+/).filter(Boolean);
+  return {command, args};
 }
 
 function loadProjectOrder() {

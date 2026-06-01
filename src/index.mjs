@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-import {spawnSync} from 'node:child_process';
 import {audit, DEFAULT_DB_PATH} from './opencode-db.mjs';
+import {reexecWithOpenTuiRuntimeIfNeeded} from './opentui-runtime.mjs';
 import {renderPreview, runTui} from './tui.mjs';
 
 const args = process.argv.slice(2);
@@ -58,30 +58,4 @@ try {
 
 function printHelp() {
   console.log(`Usage: ocsm [--db path] [--project-order path] [--preview] [--audit]\n\nOpenTUI terminal interface for organizing OpenCode sessions.`);
-}
-
-function reexecWithOpenTuiRuntimeIfNeeded() {
-  if (process.versions.bun) {
-    return;
-  }
-  if (process.env.OCSM_OPENTUI_REEXEC === '1') {
-    throw new Error('OpenTUI requires Bun for this version of @opentui/core; Node FFI cannot load its usize bindings. Install Bun with `mise install` or run with `bun src/index.mjs`.');
-  }
-  let result = spawnSync('bun', process.argv.slice(1), {
-    stdio: 'inherit',
-    env: {...process.env, OCSM_OPENTUI_REEXEC: '1'},
-  });
-  if (result.error?.code === 'ENOENT') {
-    result = spawnSync('mise', ['exec', '--', 'bun', ...process.argv.slice(1)], {
-      stdio: 'inherit',
-      env: {...process.env, OCSM_OPENTUI_REEXEC: '1'},
-    });
-  }
-  if (result.error?.code === 'ENOENT') {
-    throw new Error('OpenTUI requires Bun for this version of @opentui/core. Install it with `mise install` in this checkout, then run `npm start` again.');
-  }
-  if (result.error) {
-    throw new Error(`Failed to relaunch with Bun for OpenTUI: ${result.error.message}`);
-  }
-  process.exit(result.status ?? 1);
 }

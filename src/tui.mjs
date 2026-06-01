@@ -672,8 +672,8 @@ export class OcsmModel {
     if (!cwd || !fs.existsSync(cwd) || !fs.statSync(cwd).isDirectory()) {
       cwd = process.cwd();
     }
-    const terminal = process.env.TERMINAL || 'xdg-terminal-exec';
-    const child = spawn(terminal, ['opencode', '-s', session.id], {cwd, detached: true, stdio: 'ignore'});
+    const terminal = resolveUserTerminalCommand(process.env.TERMINAL || 'xdg-terminal-exec');
+    const child = spawn(terminal.command, [...terminal.args, 'opencode', '-s', session.id], {cwd, detached: true, stdio: 'ignore'});
     child.on('error', (error) => {
       this.status = `Open failed: ${error.message}. Run manually: opencode -s ${session.id}`;
     });
@@ -726,6 +726,11 @@ export function renderPreview(config = {}) {
   model.width = config.width || 120;
   model.height = config.height || 36;
   return model.render();
+}
+
+export function resolveUserTerminalCommand(configured) {
+  const [command, ...args] = configured.split(/\s+/).filter(Boolean);
+  return {command, args};
 }
 
 function normalizeKey(event) {

@@ -75,7 +75,7 @@ export function backupDb(dbPath = DEFAULT_DB_PATH, backupDir = DEFAULT_BACKUP_DI
   return out;
 }
 
-export function moveSessions({dbPath = DEFAULT_DB_PATH, sessionIds, targetProjectId, backupDir = DEFAULT_BACKUP_DIR, rewrite = false}) {
+export function moveSessions({dbPath = DEFAULT_DB_PATH, sessionIds, targetProjectId, backupDir = DEFAULT_BACKUP_DIR, rewrite = false, fixDirectory = true}) {
   assertDb(dbPath);
   if (!Array.isArray(sessionIds) || sessionIds.length === 0) {
     throw new Error('No session IDs provided.');
@@ -104,6 +104,7 @@ export function moveSessions({dbPath = DEFAULT_DB_PATH, sessionIds, targetProjec
     return {changed: 0, backupPath: null, integrity: 'not-run', changes: []};
   }
 
+  const hasSessionMessageTable = sqlJson(dbPath, "select name from sqlite_master where type='table' and name='session_message' limit 1;").length > 0;
   const backupPath = backupDb(dbPath, backupDir);
   const statements = ['BEGIN;'];
   for (const session of changes) {
@@ -112,7 +113,29 @@ export function moveSessions({dbPath = DEFAULT_DB_PATH, sessionIds, targetProjec
       const computed = computeDirectoryRewrite(session, target);
       if (computed.shouldRewrite) {
         statements.push(`UPDATE session SET directory=${sqlString(computed.newDirectory)}, path=${computed.newPath == null ? 'NULL' : sqlString(computed.newPath)} WHERE id=${sqlString(session.id)};`);
+      } else if (fixDirectory && target.worktree) {
+        // directory doesn't start under source worktree — just point it at target worktree
+        // so OpenCode's history view (which filters by directory) can find the session
+        statements.push(`UPDATE session SET directory=${sqlString(target.worktree)}, path='' WHERE id=${sqlString(session.id)};`);
       }
+    } else if (fixDirectory && target.worktree) {
+      // rewrite is off but we still need directory to match target worktree for OpenCode history
+      statements.push(`UPDATE session SET directory=${sqlString(target.worktree)}, path='' WHERE id=${sqlString(session.id)};`);
+    }
+    if (hasSessionMessageTable) {
+      statements.push(`
+        INSERT INTO session_message (id, session_id, type, time_created, time_updated, data)
+        SELECT
+          'evt_ocsm_' || lower(hex(randomblob(12))),
+          s.id,
+          'model-switched',
+          coalesce(s.time_updated, cast(strftime('%s','now') as integer) * 1000),
+          coalesce(s.time_updated, cast(strftime('%s','now') as integer) * 1000),
+          '{"model":{"id":"unknown","providerID":"unknown","variant":"default"},"time":{"created":' || coalesce(s.time_updated, cast(strftime('%s','now') as integer) * 1000) || '}}'
+        FROM session s
+        WHERE s.id=${sqlString(session.id)}
+          AND NOT EXISTS (SELECT 1 FROM session_message sm WHERE sm.session_id=s.id);
+      `);
     }
   }
   statements.push('COMMIT;');
@@ -261,7 +284,7 @@ export function computeDirectoryRewrite(session, targetProject) {
   }
   const suffix = session.directory.slice(sourceRoot.length).replace(/^\/+/, '');
   const newDirectory = suffix ? path.join(targetRoot, suffix) : targetRoot;
-  return {shouldRewrite: true, newDirectory, newPath: suffix || null};
+  return {shouldRewrite: true, newDirectory, newPath: suffix};
 }
 
 export function listBackups(backupDir = DEFAULT_BACKUP_DIR) {

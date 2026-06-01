@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {execFileSync} from 'node:child_process';
-import {deleteSession, deleteEmptyProject, loadOpenCodeData, renameProject} from '../src/opencode-db.mjs';
+import {deleteSession, deleteEmptyProject, loadOpenCodeData, moveSessions, renameProject} from '../src/opencode-db.mjs';
 
 function makeTempDb() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ocsm-test-'));
@@ -56,6 +56,15 @@ function makeTempDb() {
       tokens_cache_write integer DEFAULT 0 NOT NULL,
       CONSTRAINT fk_session_project_id_project_id_fk FOREIGN KEY (project_id) REFERENCES project(id) ON DELETE CASCADE
     );
+    CREATE TABLE session_message (
+      id text PRIMARY KEY,
+      session_id text NOT NULL,
+      type text NOT NULL,
+      time_created integer NOT NULL,
+      time_updated integer NOT NULL,
+      data text NOT NULL,
+      CONSTRAINT fk_session_message_session_id_session_id_fk FOREIGN KEY (session_id) REFERENCES session(id) ON DELETE CASCADE
+    );
     INSERT INTO project (id, worktree, name, time_created, time_updated, sandboxes) VALUES
       ('global', '/', 'Global', 1, 1, '[]'),
       ('p1', '/tmp/project-one', 'Project One', 1, 1, '[]'),
@@ -97,6 +106,24 @@ test('deleteEmptyProject rejects non-empty projects and deletes empty ones', () 
   assert.equal(projects.some((project) => project.id === 'p1'), false);
 });
 
+
+test('moveSessions updates project id plus directory/path for OpenCode history visibility', () => {
+  const {dbPath, backupDir} = makeTempDb();
+  execFileSync('sqlite3', [dbPath, "UPDATE session SET directory='/home/ammarove', path='home/ammarove' WHERE id='s1';"], {encoding: 'utf8'});
+
+  const result = moveSessions({dbPath, sessionIds: ['s1'], targetProjectId: 'p2', backupDir});
+
+  assert.equal(result.changed, 1);
+  assert.equal(result.integrity, 'ok');
+  const row = JSON.parse(execFileSync('sqlite3', ['-json', dbPath, "SELECT project_id, directory, path FROM session WHERE id='s1';"], {encoding: 'utf8'}))[0];
+  assert.equal(row.project_id, 'p2');
+  assert.equal(row.directory, '/tmp/project-two');
+  assert.equal(row.path, '');
+  const compatibilityRows = JSON.parse(execFileSync('sqlite3', ['-json', dbPath, "SELECT type, data FROM session_message WHERE session_id='s1';"], {encoding: 'utf8'}));
+  assert.equal(compatibilityRows.length, 1);
+  assert.equal(compatibilityRows[0].type, 'model-switched');
+  assert.match(compatibilityRows[0].data, /unknown/);
+});
 
 test('renameProject updates project display name and creates a backup', () => {
   const {dbPath, backupDir} = makeTempDb();

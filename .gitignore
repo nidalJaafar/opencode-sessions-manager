@@ -22,3 +22,9 @@ backups/
 # coverage/build outputs
 coverage/
 dist/
+/graphify-out/
+/.idea/.gitignore
+/.idea/misc.xml
+/.idea/modules.xml
+/.idea/opencode-session-organizer-poc.iml
+/.idea/vcs.xml

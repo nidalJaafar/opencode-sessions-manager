@@ -1,5 +1,5 @@
 import fs from 'node:fs';
-import {spawn} from 'node:child_process';
+import {spawn, spawnSync} from 'node:child_process';
 import {
   DEFAULT_DB_PATH,
   audit,
@@ -186,8 +186,7 @@ export class OcsmModel {
         this.recompute();
         break;
       case 'o':
-        this.openSelectedSession();
-        break;
+        return this.openSelectedSession();
       case 'h': {
         const session = this.selectedSessionAnyPane();
         this.status = session?.id ? `Run: opencode -s ${session.id}` : 'No session selected.';
@@ -253,6 +252,10 @@ export class OcsmModel {
     }
     if (key === 'backspace') {
       this.promptValue = this.promptValue.slice(0, -1);
+      return;
+    }
+    if (key === 'space') {
+      this.promptValue += ' ';
       return;
     }
     if (key.length === 1) {
@@ -662,7 +665,7 @@ export class OcsmModel {
     return '[ ]';
   }
 
-  openSelectedSession() {
+  openSelectedSession(env = process.env) {
     const session = this.selectedSessionAnyPane();
     if (!session?.id) {
       this.status = 'No session selected.';
@@ -672,7 +675,11 @@ export class OcsmModel {
     if (!cwd || !fs.existsSync(cwd) || !fs.statSync(cwd).isDirectory()) {
       cwd = process.cwd();
     }
-    const terminal = resolveUserTerminalCommand(process.env.TERMINAL || 'xdg-terminal-exec');
+    if (resolveOpenMode(env) === 'tty') {
+      this.status = `Opening in current terminal: opencode -s ${session.id}`;
+      return {type: 'open-session-tty', command: 'opencode', args: ['-s', session.id], cwd};
+    }
+    const terminal = resolveUserTerminalCommand(env.TERMINAL || 'xdg-terminal-exec');
     const child = spawn(terminal.command, [...terminal.args, 'opencode', '-s', session.id], {cwd, detached: true, stdio: 'ignore'});
     child.on('error', (error) => {
       this.status = `Open failed: ${error.message}. Run manually: opencode -s ${session.id}`;
@@ -713,6 +720,11 @@ export async function runTui(config = {}) {
       renderer.destroy();
       return;
     }
+    if (result?.type === 'open-session-tty') {
+      renderer.destroy();
+      const child = spawnSync(result.command, result.args, {cwd: result.cwd, stdio: 'inherit'});
+      process.exit(child.status ?? 1);
+    }
     redraw();
   });
   renderer.on('resize', redraw);
@@ -731,6 +743,10 @@ export function renderPreview(config = {}) {
 export function resolveUserTerminalCommand(configured) {
   const [command, ...args] = configured.split(/\s+/).filter(Boolean);
   return {command, args};
+}
+
+export function resolveOpenMode(env = process.env) {
+  return env.OCSM_OPEN_MODE === 'tty' ? 'tty' : 'terminal';
 }
 
 function normalizeKey(event) {
